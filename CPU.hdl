@@ -1,0 +1,53 @@
+CHIP CPU {
+    IN  inM[16],         // M value input  (M = contents of RAM[A])
+        instruction[16], // Instruction for execution
+        reset;           // Signals whether to restart the current program
+
+    OUT outM[16],        // M value output
+        writeM,          // Write to M? 
+        addressM[15],    // Address in data memory (of M)
+        pc[15];          // Address of next instruction
+
+    PARTS:
+    // Decode instruction type
+    Not(in=instruction[15], out=isAInst);
+    Not(in=isAInst, out=isCInst);
+
+    // A-Register logic
+    And(a=isCInst, b=instruction[5], out=destA);
+    Mux16(a=instruction, b=aluOut, sel=destA, out=inA);
+    Or(a=isAInst, b=destA, out=loadA);
+    ARegister(in=inA, load=loadA, out=outA, out[0..14]=addressM);
+
+    // Select A or M for ALU Y-input
+    Mux16(a=outA, b=inM, sel=instruction[12], out=aluY);
+
+    // D-Register logic
+    And(a=isCInst, b=instruction[4], out=loadD);
+    DRegister(in=aluOut, load=loadD, out=outD);
+
+    // ALU execution
+    ALU(x=outD, y=aluY, 
+        zx=instruction[11], nx=instruction[10], 
+        zy=instruction[9],  ny=instruction[8], 
+        f=instruction[7],   no=instruction[6], 
+        out=aluOut, out=outM, zr=zr, ng=ng);
+
+    // Write to Memory (M)
+    And(a=isCInst, b=instruction[3], out=writeM);
+
+    // Jump condition evaluation
+    Or(a=zr, b=ng, out=zrOrNg);
+    Not(in=zrOrNg, out=pos); // pos = strictly > 0
+
+    And(a=instruction[2], b=ng, out=jlt);
+    And(a=instruction[1], b=zr, out=jeq);
+    And(a=instruction[0], b=pos, out=jgt);
+
+    Or(a=jlt, b=jeq, out=jle);
+    Or(a=jle, b=jgt, out=jmpCondition);
+    And(a=isCInst, b=jmpCondition, out=pcLoad);
+
+    // Program Counter
+    PC(in=outA, load=pcLoad, inc=true, reset=reset, out[0..14]=pc);
+}
